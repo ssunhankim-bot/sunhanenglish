@@ -1,3 +1,5 @@
+import { getPlan } from "../_lib/pricing.js";
+
 // Cloudflare Pages Function — POST /api/confirm
 // 1) 토스페이먼츠 결제 승인  2) 승인 성공 시 구글 시트 기록 + 알림 메일 (Apps Script 웹앱)
 //
@@ -5,14 +7,8 @@
 //   TOSS_SECRET_KEY       토스 시크릿 키 (test_gsk_... / live_gsk_...)
 //   SHEET_WEBHOOK_URL     Apps Script 웹앱 URL (https://script.google.com/macros/s/.../exec)
 //   SHEET_WEBHOOK_SECRET  Apps Script 코드의 SECRET 과 같은 값
+// 가격과 판매 중인 상품은 functions/_lib/pricing.js 에서만 관리합니다. 브라우저가 보낸 금액은 이 설정과 같을 때만 승인합니다.
 // 시트 관련 두 값이 없으면 기록·알림만 건너뛰고 결제 승인은 그대로 진행합니다.
-
-// 판매 중인 상품만 승인합니다. 준비 중 상품을 다시 열 때는 주석(//)을 지우고, checkout.html 의 open 도 true 로 바꿔 주세요.
-const PRICES = {
-  news: { 1: 19000, 3: 45000 },
-  // ted:  { 1: 12000, 3: 29000 },
-  // pkg:  { 1: 27000, 3: 59000 },
-};
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -32,6 +28,21 @@ async function notifySheet(env, payload) {
   }
 }
 
+// 이미 끝난 결제인지 토스에서 직접 확인 (완료 화면 새로고침, 중복 요청, 가격 변경 직후 대비)
+async function findDonePayment(env, paymentKey, orderId) {
+  const res = await fetch("https://api.tosspayments.com/v1/payments/" + encodeURIComponent(paymentKey), {
+    headers: { Authorization: "Basic " + btoa(env.TOSS_SECRET_KEY + ":") }
+  });
+  if (!res.ok) return null;
+  const p = await res.json();
+  return p.status === "DONE" && p.orderId === orderId ? p : null;
+}
+
+// 완료 화면에 필요한 값만 돌려줌
+const receipt = (p, already) => json({
+  status: p.status, orderId: p.orderId, totalAmount: p.totalAmount, approvedAt: p.approvedAt, alreadyProcessed: already
+});
+
 export async function onRequestPost({ request, env, waitUntil }) {
   let body;
   try { body = await request.json(); } catch { return json({ message: "잘못된 요청입니다." }, 400); }
@@ -39,11 +50,19 @@ export async function onRequestPost({ request, env, waitUntil }) {
   const amount = Number(body.amount);
 
   // orderId 형식: SH-{product}-{months}-{random}  → 금액 위변조 검증
-  const m = /^SH-(ted|news|pkg)-(1|3)-[A-Za-z0-9]+$/.exec(orderId || "");
+  const m = /^SH-([a-z]+)-(\d+)-[A-Za-z0-9]+$/.exec(orderId || "");
   if (!paymentKey || !m) return json({ message: "주문 정보가 올바르지 않습니다." }, 400);
-  if (!PRICES[m[1]]) return json({ message: "현재 판매하지 않는 상품입니다." }, 400);
-  if (PRICES[m[1]][m[2]] !== amount) return json({ message: "결제 금액이 상품 금액과 다릅니다." }, 400);
   if (!env.TOSS_SECRET_KEY) return json({ message: "서버 설정(TOSS_SECRET_KEY)이 없습니다." }, 500);
+
+  const plan = getPlan(m[1], m[2]);
+  if (!plan || plan.price !== amount) {
+    // 예전 가격으로 이미 결제를 마친 고객이 완료 화면을 새로고침한 경우는 완료로 안내
+    const done = await findDonePayment(env, paymentKey, orderId).catch(() => null);
+    if (done) return receipt(done, true);
+    return plan
+      ? json({ code: "PRICE_CHANGED", message: "이용권 가격이 바뀌어 결제하지 않았습니다. 새 금액을 확인하고 다시 신청해 주세요." }, 400)
+      : json({ message: "현재 판매하지 않는 상품입니다." }, 400);
+  }
 
   const res = await fetch("https://api.tosspayments.com/v1/payments/confirm", {
     method: "POST",
@@ -54,6 +73,12 @@ export async function onRequestPost({ request, env, waitUntil }) {
     body: JSON.stringify({ paymentKey, orderId, amount })
   });
   const data = await res.json();
+
+  // 같은 결제를 두 번 승인 요청하면 토스가 거절함 → 완료된 결제로 안내하고 시트에는 다시 적지 않음
+  if (data.code === "ALREADY_PROCESSED_PAYMENT") {
+    const done = await findDonePayment(env, paymentKey, orderId).catch(() => null);
+    if (done) return receipt(done, true);
+  }
 
   // 결제 완료(DONE)일 때만 시트 기록 (가상계좌 입금 대기 등은 제외)
   if (res.ok && data.status === "DONE") {

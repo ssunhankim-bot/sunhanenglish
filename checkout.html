@@ -37,7 +37,13 @@
   details.how summary::-webkit-details-marker{display:none}
   details.how p{margin-top:6px;line-height:1.65}
   .products{display:grid;grid-template-columns:1fr;gap:10px}
-  .durations{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:10px}
+  .durations{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .durations .opt{padding:13px 10px;min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+  @media(max-width:359px){.durations{grid-template-columns:1fr}.durations .opt{padding:13px 14px}}
+  .durations strong{display:block;font-family:'Montserrat','Pretendard',sans-serif;font-size:15px;font-weight:700;margin-top:6px;letter-spacing:-.04em;white-space:nowrap}
+  .durations em{display:inline-block;margin-top:5px;padding:1px 7px;border-radius:6px;background:var(--lime);color:#10130a;font-size:11px;font-weight:700;font-style:normal}
+  .pickmsg{margin-top:12px;padding:11px 14px;border-radius:11px;background:#2a2210;color:#f3d48a;font-size:14px;line-height:1.55}
+  [hidden]{display:none!important}
   .opt{border:1.5px solid var(--line);border-radius:13px;padding:14px 14px;cursor:pointer;background:#0d0f08;text-align:left;color:var(--ink);font-family:inherit;font-size:14px;line-height:1.5}
   .opt b{display:block;font-size:15px;font-weight:700;margin-bottom:2px}
   .opt small{color:var(--muted);font-size:13.5px}
@@ -100,6 +106,7 @@
   <div class="step">
     <h2><span>1</span>상품 선택</h2>
     <div class="products" id="products"></div>
+    <p class="pickmsg" id="notice" role="alert" hidden></p>
     <div class="durations" id="durations"></div>
     <div class="summary">
       <div><div class="name" id="sumName"></div><div class="period" id="sumPeriod"></div></div>
@@ -108,10 +115,13 @@
     <ul class="info">
       <li>디지털 콘텐츠 이용권으로, 실물 배송이 없습니다</li>
       <li>1회 결제 상품이며 자동 갱신(정기결제)되지 않습니다</li>
-      <li>서비스 제공기간: 결제 확인 후 첫 발송일부터 <b id="infoDays"></b> (최대 제공기간 3개월)</li>
+      <li>서비스 제공기간: 결제 확인 후 첫 발송일부터 <b id="infoDays"></b></li>
+      <li>이용 중에 연장하시면 새 이용권은 기존 이용권 종료일 다음 날부터 시작돼요</li>
       <li>발송: 매주 월·수·금 오전 8시, 카카오톡 채널 '선한영어'</li>
       <li>통역사의 테드 영어와 두 상품 패키지는 준비 중이에요</li>
-      <li>환불 기준은 <a href="/refund.html" target="_blank">환불정책</a>을 확인해 주세요</li>
+      <li>결제 후 24시간 이내이거나, 첫 발송 전(결제 후 7일 이내)이면 전액 환불해요</li>
+      <li id="refundNote"></li>
+      <li>자세한 환불 기준은 <a href="/refund.html" target="_blank">환불정책</a>을 확인해 주세요</li>
     </ul>
   </div>
 
@@ -142,6 +152,7 @@
 
   <div class="step">
     <h2><span>3</span>결제 수단</h2>
+    <p class="hint" id="pickFirst" style="margin:0 0 12px">위에서 이용 기간을 먼저 선택해 주세요</p>
     <div id="payment-method"></div>
     <div id="agreement"></div>
     <button id="pay" disabled>결제하기</button>
@@ -165,93 +176,153 @@
   //    심사 단계는 test_gck_... (테스트 키), 계약 완료 후 live_gck_... (라이브 키)
   const CLIENT_KEY = "live_gck_DnyRpQWGrN2kmyaDOkeerKwv1M9E";
 
-  // 상품·가격 (VAT 포함) — 랜딩페이지 가격과 반드시 동일해야 함
-  // open: true = 판매 중, false = 준비 중 (선택 불가). 다시 열 때는 true 로 바꾸고 functions/api/confirm.js 의 PRICES 도 함께 열어 주세요.
+  // 가격은 여기 적지 않습니다. 서버 설정(functions/_lib/pricing.js)을 /api/pricing 으로 받아 씁니다.
   const PRODUCTS = {
-    news: { name: "통역사의 뉴스 영어", desc: "영어 뉴스 · 월·수·금 발송",   prices: { 1: 19000, 3: 45000 }, open: true },
-    ted:  { name: "통역사의 테드 영어", desc: "TED-Ed 영상 · 화·목 발송", prices: { 1: 12000, 3: 29000 }, open: false },
-    pkg:  { name: "두 상품 패키지", desc: "뉴스+테드 · 평일 발송",        prices: { 1: 27000, 3: 59000 }, open: false }
+    news: { name: "통역사의 뉴스 영어", desc: "영어 뉴스 · 월·수·금 발송",   open: true },
+    ted:  { name: "통역사의 테드 영어", desc: "TED-Ed 영상 · 화·목 발송", open: false },
+    pkg:  { name: "두 상품 패키지", desc: "뉴스+테드 · 평일 발송",        open: false }
   };
-  const DAYS = { 1: "30일", 3: "90일" };
-
-  const params = new URLSearchParams(location.search);
-  const asked = PRODUCTS[params.get("product")];
-  let product = asked && asked.open ? params.get("product") : "news";
-  let months = params.get("months") === "3" ? 3 : 1;
+  const $ = id => document.getElementById(id);
   const won = n => n.toLocaleString("ko-KR") + "원";
+  const params = new URLSearchParams(location.search);
+  const askedProduct = params.get("product"), askedMonths = params.get("months");
 
-  function renderOptions() {
-    document.getElementById("products").innerHTML = Object.entries(PRODUCTS).map(([k, p]) => p.open
-      ? `<button class="opt ${k === product ? "on" : ""}" data-p="${k}"><b>${p.name}</b><small>${p.desc}</small></button>`
-      : `<button class="opt soon" disabled aria-disabled="true"><b>${p.name}<span class="tag">준비 중</span></b><small>${p.desc}</small></button>`).join("");
-    document.getElementById("durations").innerHTML = [1, 3].map(m =>
-      `<button class="opt ${m === months ? "on" : ""}" data-m="${m}"><b>${m}개월권 (${DAYS[m]})</b><small>${won(PRODUCTS[product].prices[m])}</small></button>`).join("");
-    const p = PRODUCTS[product];
-    document.getElementById("sumName").textContent = `${p.name} ${months}개월권`;
-    document.getElementById("sumPeriod").textContent = `서비스 제공기간 ${months}개월 (${DAYS[months]}) · 1회 결제`;
-    document.getElementById("sumPrice").textContent = won(p.prices[months]);
-    document.getElementById("infoDays").textContent = `${months}개월 (${DAYS[months]})`;
+  let pricing = null;      // 서버에서 받은 현재 가격
+  const product = "news";  // 지금 판매 중인 상품
+  let months = null;       // 고르기 전에는 null — 잘못된 주소가 다른 기간의 결제로 바뀌지 않게 함
+  let widgets = null, widgetsReady = null, busy = false;
+
+  const plans = () => pricing.products[product].plans;
+  const plan = () => plans()[months];
+
+  async function loadPricing() {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch("/api/pricing", { cache: "no-store", signal: ctl.signal });
+      if (!res.ok) throw new Error("pricing " + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
   }
 
-  document.addEventListener("click", async e => {
-    const btn = e.target.closest(".opt");
-    if (!btn || btn.disabled) return;
-    if (btn.dataset.p && !(PRODUCTS[btn.dataset.p] || {}).open) return;
-    if (btn.dataset.p) product = btn.dataset.p;
-    if (btn.dataset.m) months = Number(btn.dataset.m);
-    renderOptions();
-    if (window._widgets) await window._widgets.setAmount({ currency: "KRW", value: PRODUCTS[product].prices[months] });
+  function render() {
+    $("products").innerHTML = Object.entries(PRODUCTS).map(([k, p]) => p.open
+      ? `<button type="button" class="opt ${k === product ? "on" : ""}" data-p="${k}"><b>${p.name}</b><small>${p.desc}</small></button>`
+      : `<button type="button" class="opt soon" disabled aria-disabled="true"><b>${p.name}<span class="tag">준비 중</span></b><small>${p.desc}</small></button>`).join("");
+    $("durations").innerHTML = Object.entries(plans()).map(([m, p]) =>
+      `<button type="button" class="opt ${Number(m) === months ? "on" : ""}" data-m="${m}" aria-pressed="${Number(m) === months}"><b>${m}개월권</b><small>${p.days}일</small><strong>${won(p.price)}</strong>${p.label ? `<em>${p.label}</em>` : ""}</button>`).join("");
+    const has = months !== null;
+    $("sumName").textContent = has ? `${PRODUCTS[product].name} ${months}개월권` : "이용 기간을 선택해 주세요";
+    $("sumPeriod").textContent = has ? `서비스 제공기간 ${months}개월 (${plan().days}일) · 1회 결제` : "";
+    $("sumPrice").textContent = has ? won(plan().price) : "";
+    $("infoDays").textContent = has ? `${plan().days}일` : Object.entries(plans()).map(([m, p]) => `${m}개월권 ${p.days}일`).join(" · ");
+    $("refundNote").innerHTML = has
+      ? `이용을 시작한 뒤 해지하면 <b>이용 일수 × 하루 약 ${won(pricing.products[product].dailyFee)}</b>과 남은 금액의 10%를 빼고 환불해요`
+        + (months === 12 ? `<br>${won(plan().price)} 결제 시 90일 이용하면 ${won(plan().refund90)}, <b>이용 ${plan().refundZeroDay}일째부터는 환불 금액이 없어요</b>` : "")
+      : "이용을 시작한 뒤 해지하면 이용 일수에 해당하는 금액과 남은 금액의 10%를 빼고 환불해요";
+    $("pay").textContent = has ? `${won(plan().price)} 결제하기` : "결제하기";
+    $("pickFirst").hidden = has;
+  }
+
+  // 결제창은 이용 기간을 고른 뒤에 그 금액으로 엽니다
+  async function syncWidgets() {
+    if (months === null) return;
+    const amount = { currency: "KRW", value: plan().price };
+    if (!widgetsReady) {
+      widgetsReady = (async () => {
+        const w = TossPayments(CLIENT_KEY).widgets({ customerKey: TossPayments.ANONYMOUS }); // 비회원 결제
+        await w.setAmount(amount);
+        await Promise.all([
+          w.renderPaymentMethods({ selector: "#payment-method", variantKey: "DEFAULT" }),
+          w.renderAgreement({ selector: "#agreement", variantKey: "AGREEMENT" })
+        ]);
+        widgets = w;
+      })();
+    }
+    try {
+      await widgetsReady;
+      await widgets.setAmount({ currency: "KRW", value: plan().price });
+      $("pay").disabled = false;
+    } catch (e) {
+      widgetsReady = null;
+      $("err").textContent = "결제창을 불러오지 못했습니다: " + (e.message || e);
+    }
+  }
+
+  $("durations").addEventListener("click", e => {
+    const btn = e.target.closest("[data-m]");
+    if (!btn || busy) return;
+    months = Number(btn.dataset.m);
+    $("notice").hidden = true;
+    $("err").textContent = "";
+    render();
+    syncWidgets();
   });
 
-  renderOptions();
+  function notice(msg) { $("notice").textContent = msg; $("notice").hidden = false; }
 
   (async () => {
-    const payBtn = document.getElementById("pay");
-    const errBox = document.getElementById("err");
     try {
-      const tossPayments = TossPayments(CLIENT_KEY);
-      const widgets = tossPayments.widgets({ customerKey: TossPayments.ANONYMOUS }); // 비회원 결제
-      window._widgets = widgets;
-      await widgets.setAmount({ currency: "KRW", value: PRODUCTS[product].prices[months] });
-      await Promise.all([
-        widgets.renderPaymentMethods({ selector: "#payment-method", variantKey: "DEFAULT" }),
-        widgets.renderAgreement({ selector: "#agreement", variantKey: "AGREEMENT" })
-      ]);
-      payBtn.disabled = false;
+      pricing = await loadPricing();
     } catch (e) {
-      errBox.textContent = "결제창을 불러오지 못했습니다: " + (e.message || e);
+      $("sumName").textContent = "가격을 불러오지 못했어요";
+      $("err").textContent = "가격을 불러오지 못했어요. 잠시 후 새로고침해 주세요";
+      return;
     }
-
-    payBtn.addEventListener("click", async () => {
-      errBox.textContent = "";
-      const name = document.getElementById("buyerName").value.trim();
-      const phone = document.getElementById("buyerPhone").value.replace(/\D/g, "");
-      const email = document.getElementById("buyerEmail").value.trim();
-      if (!name) return (errBox.textContent = "이름을 입력해 주세요");
-      if (!/^01\d{8,9}$/.test(phone)) return (errBox.textContent = "휴대폰 번호를 정확히 입력해 주세요");
-      if (!/^\S+@\S+\.\S+$/.test(email)) return (errBox.textContent = "이메일을 정확히 입력해 주세요");
-      if (!document.getElementById("agreePrivacy").checked) return (errBox.textContent = "개인정보 수집·이용에 동의해 주세요");
-      if (!document.getElementById("agreeRefund").checked) return (errBox.textContent = "서비스 제공기간 및 환불정책 확인에 체크해 주세요");
-      if (!document.getElementById("agreeKakao").checked) return (errBox.textContent = "카카오톡 채널 발송 안내 확인에 체크해 주세요");
-      if (!PRODUCTS[product].open) return (errBox.textContent = "현재 준비 중인 상품입니다");
-
-      const p = PRODUCTS[product];
-      try { sessionStorage.setItem("sh_buyer", JSON.stringify({ name, phone, email })); } catch (e) {}
-      try {
-        await window._widgets.requestPayment({
-          orderId: `SH-${product}-${months}-${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-          orderName: `${p.name} ${months}개월권`,
-          customerName: name,
-          customerMobilePhone: phone,
-          customerEmail: email,
-          successUrl: location.origin + "/success.html",
-          failUrl: location.origin + "/fail.html"
-        });
-      } catch (e) {
-        errBox.textContent = e.message || "결제가 취소되었습니다";
-      }
-    });
+    const okProduct = askedProduct === null || askedProduct === product;
+    const okMonths = askedMonths !== null && Object.keys(plans()).includes(askedMonths);
+    if (okProduct && okMonths) months = Number(askedMonths);
+    else if (!okProduct) notice("요청하신 상품은 지금 판매하지 않아요. 뉴스 영어 이용권을 원하시면 기간을 선택해 주세요");
+    else if (askedMonths !== null) notice("요청하신 이용 기간을 찾을 수 없어요. 아래에서 기간을 선택해 주세요");
+    render();
+    syncWidgets();
   })();
+
+  $("pay").addEventListener("click", async () => {
+    const errBox = $("err");
+    errBox.textContent = "";
+    if (busy) return;
+    if (months === null) return (errBox.textContent = "이용 기간을 선택해 주세요");
+    const name = $("buyerName").value.trim();
+    const phone = $("buyerPhone").value.replace(/\D/g, "");
+    const email = $("buyerEmail").value.trim();
+    if (!name) return (errBox.textContent = "이름을 입력해 주세요");
+    if (!/^01\d{8,9}$/.test(phone)) return (errBox.textContent = "휴대폰 번호를 정확히 입력해 주세요");
+    if (!/^\S+@\S+\.\S+$/.test(email)) return (errBox.textContent = "이메일을 정확히 입력해 주세요");
+    if (!$("agreePrivacy").checked) return (errBox.textContent = "개인정보 수집·이용에 동의해 주세요");
+    if (!$("agreeRefund").checked) return (errBox.textContent = "서비스 제공기간 및 환불정책 확인에 체크해 주세요");
+    if (!$("agreeKakao").checked) return (errBox.textContent = "카카오톡 채널 발송 안내 확인에 체크해 주세요");
+
+    busy = true;
+    $("pay").disabled = true;
+    try {
+      // 화면을 열어 둔 사이 가격이 바뀌었는지 서버에서 다시 확인
+      const shown = plan().price;
+      try { pricing = await loadPricing(); }
+      catch (e) { errBox.textContent = "현재 가격을 확인하지 못했어요. 잠시 후 다시 눌러 주세요"; return; }
+      if (!plan()) { months = null; render(); errBox.textContent = "선택하신 이용권은 지금 판매하지 않아요. 기간을 다시 선택해 주세요"; return; }
+      if (plan().price !== shown) {
+        render();
+        await widgets.setAmount({ currency: "KRW", value: plan().price });
+        errBox.textContent = `이용권 가격이 ${won(shown)}에서 ${won(plan().price)}으로 바뀌었어요. 금액을 확인하고 다시 눌러 주세요`;
+        return;
+      }
+      try { sessionStorage.setItem("sh_buyer", JSON.stringify({ name, phone, email })); } catch (e) {}
+      await widgets.requestPayment({
+        orderId: `SH-${product}-${months}-${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+        orderName: `${PRODUCTS[product].name} ${months}개월권`,
+        customerName: name,
+        customerMobilePhone: phone,
+        customerEmail: email,
+        successUrl: location.origin + "/success.html",
+        failUrl: location.origin + "/fail.html"
+      });
+    } catch (e) {
+      errBox.textContent = e.message || "결제가 취소되었습니다";
+    } finally {
+      busy = false;
+      $("pay").disabled = months === null;
+    }
+  });
 </script>
 </body>
 </html>
