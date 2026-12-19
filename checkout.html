@@ -40,6 +40,9 @@
   .durations{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
   .durations .opt{padding:13px 10px;min-width:0;display:flex;flex-direction:column;align-items:flex-start}
   @media(max-width:359px){.durations{grid-template-columns:1fr}.durations .opt{padding:13px 14px}}
+  .durations s{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
+  .durations s + strong{margin-top:0}
+  .summary .price s{display:block;font-family:inherit;font-size:13.5px;font-weight:500;letter-spacing:0;color:var(--muted);line-height:1.5}
   .durations strong{display:block;font-family:'Montserrat','Pretendard',sans-serif;font-size:15px;font-weight:700;margin-top:6px;letter-spacing:-.04em;white-space:nowrap}
   .durations em{display:inline-block;margin-top:5px;padding:1px 7px;border-radius:6px;background:var(--lime);color:#10130a;font-size:11px;font-weight:700;font-style:normal}
   .pickmsg{margin-top:12px;padding:11px 14px;border-radius:11px;background:#2a2210;color:#f3d48a;font-size:14px;line-height:1.55}
@@ -209,11 +212,11 @@
       ? `<button type="button" class="opt ${k === product ? "on" : ""}" data-p="${k}"><b>${p.name}</b><small>${p.desc}</small></button>`
       : `<button type="button" class="opt soon" disabled aria-disabled="true"><b>${p.name}<span class="tag">준비 중</span></b><small>${p.desc}</small></button>`).join("");
     $("durations").innerHTML = Object.entries(plans()).map(([m, p]) =>
-      `<button type="button" class="opt ${Number(m) === months ? "on" : ""}" data-m="${m}" aria-pressed="${Number(m) === months}"><b>${m}개월권</b><small>${p.days}일</small><strong>${won(p.price)}</strong>${p.label ? `<em>${p.label}</em>` : ""}</button>`).join("");
+      `<button type="button" class="opt ${Number(m) === months ? "on" : ""}" data-m="${m}" aria-pressed="${Number(m) === months}"><b>${m}개월권</b><small>${p.days}일</small>${p.regular > p.price ? `<s>${won(p.regular)}</s>` : ""}<strong>${won(p.price)}</strong>${p.label ? `<em>${p.label}</em>` : ""}</button>`).join("");
     const has = months !== null;
     $("sumName").textContent = has ? `${PRODUCTS[product].name} ${months}개월권` : "이용 기간을 선택해 주세요";
     $("sumPeriod").textContent = has ? `서비스 제공기간 ${months}개월 (${plan().days}일) · 1회 결제` : "";
-    $("sumPrice").textContent = has ? won(plan().price) : "";
+    $("sumPrice").innerHTML = has ? (plan().regular > plan().price ? `<s>정가 ${won(plan().regular)}</s>` : "") + won(plan().price) : "";
     $("infoDays").textContent = has ? `${plan().days}일` : Object.entries(plans()).map(([m, p]) => `${m}개월권 ${p.days}일`).join(" · ");
     $("refundNote").innerHTML = has
       ? `이용을 시작한 뒤 해지하면 <b>이용 일수 × 하루 약 ${won(pricing.products[product].dailyFee)}</b>과 남은 금액의 10%를 빼고 환불해요`

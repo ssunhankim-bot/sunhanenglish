@@ -10,6 +10,7 @@ export function priceValues() {
     "price-tag": y.label ? `12개월권 ${y.label}` : "이용권 안내",
     "dock": y.label ? "12개월 특가 보기" : "12개월권 보기",
     "label-12": y.label,
+    "regular-12": y.regular > y.price ? `정가 ${won(y.regular)}` : "",
     "refund-zero-12": `${refundZeroDay(y.price)}일째`,
     "refund-base": won(plans[1].price),
   };
